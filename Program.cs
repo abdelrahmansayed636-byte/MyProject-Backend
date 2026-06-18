@@ -1,7 +1,7 @@
 ﻿using E7gezhaa.API.Entities;
 using E7gezhaa.API.Middleware;
 using E7gezhaa.API.Services;
-using E7gezhaa.API.Settings; // <-- تأكد من هذا الـ Namespace
+using E7gezhaa.API.Settings;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -23,7 +23,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
             errorNumbersToAdd: null);
     }));
 
-// --- إعدادات الـ Paymob ---
+// --- إعدادات Paymob ---
 builder.Services.Configure<PaymobSettings>(builder.Configuration.GetSection("Paymob"));
 
 // --- تسجيل الخدمات ---
@@ -39,10 +39,10 @@ builder.Services.AddScoped<IFileService, FileService>();
 builder.Services.AddScoped<IPhotographerService, PhotographerService>();
 builder.Services.AddScoped<IBeautyService, BeautyService>();
 
-// تسجيل خدمة الدفع كـ HttpClient لاستخدامها مع Paymob
+// --- HttpClient للدفع ---
 builder.Services.AddHttpClient<IPaymentService, PaymobService>();
 
-// --- إضافة نظام الـ Identity ---
+// --- Identity ---
 builder.Services.AddIdentity<User, IdentityRole>(options => {
     options.Password.RequireDigit = false;
     options.Password.RequiredLength = 6;
@@ -52,9 +52,7 @@ builder.Services.AddIdentity<User, IdentityRole>(options => {
 .AddEntityFrameworkStores<AppDbContext>()
 .AddDefaultTokenProviders();
 
-
-
-// 2. حل مشكلة الـ Circular Reference
+// --- حل Circular Reference ---
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -62,7 +60,7 @@ builder.Services.AddControllers()
         options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
     });
 
-// 3. إعدادات الـ JWT
+// --- JWT ---
 var jwtKey = builder.Configuration.GetSection("AppSettings:Token").Value;
 if (string.IsNullOrEmpty(jwtKey)) throw new Exception("JWT Token Key is missing in appsettings.json!");
 var key = Encoding.UTF8.GetBytes(jwtKey);
@@ -84,12 +82,24 @@ builder.Services.AddAuthentication(options => {
     };
 });
 
+// ✅ إضافة CORS (الحل السحري)
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("AllowFrontend",
+        policy =>
+        {
+            policy.WithOrigins("http://localhost:3000")
+                  .AllowAnyMethod()
+                  .AllowAnyHeader();
+        });
+});
+
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 
-// --- تأسيس الأدوار (Role Seeding) ---
+// --- Role Seeding ---
 using (var scope = app.Services.CreateScope())
 {
     try
@@ -107,11 +117,11 @@ using (var scope = app.Services.CreateScope())
     catch (Exception ex)
     {
         var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
-        logger.LogError(ex, "حدث خطأ أثناء تأسيس الأدوار (Roles Seeding)");
+        logger.LogError(ex, "خطأ أثناء Role Seeding");
     }
 }
 
-// تفعيل درع الحماية
+// --- Middleware ---
 app.UseMiddleware<ExceptionMiddleware>();
 
 if (app.Environment.IsDevelopment())
@@ -121,8 +131,13 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseStaticFiles();
+
+// ✅ مهم جدًا: CORS قبل Authentication
+app.UseCors("AllowFrontend");
+
 app.UseAuthentication();
 app.UseAuthorization();
+
 app.MapControllers();
 
 app.Run();
